@@ -30,11 +30,13 @@ export function validateProposal(p){
 }
 function outputText(data){return (data.output||[]).flatMap(x=>x.type==="message"?(x.content||[]):[]).filter(x=>x.type==="output_text"&&typeof x.text==="string").map(x=>x.text).join("\n").trim();}
 const result=(body,status)=>Response.json(body,{status,headers:{"Cache-Control":"no-store"}});
+// Log fixed labels and HTTP status only. Never log requests, answers, keys or upstream error text.
+function diagnostic(label,status){console.warn("[jarvis-ai]", label, status);}
 export default { async fetch(request) {
   if(request.method!=="POST")return result({error:"POST only"},405);
   const token=process.env.JARVIS_CLIENT_TOKEN;
-  if(!token||token.length<32||!providerConfig())return result({error:"Server not configured"},503);
-  if(!safeEqual(request.headers.get("authorization"),"Bearer "+token))return result({error:"Unauthorized"},401);
+  if(!token||token.length<32||!providerConfig()){diagnostic("server_not_configured",503);return result({error:"Server not configured"},503);}
+  if(!safeEqual(request.headers.get("authorization"),"Bearer "+token)){diagnostic("auth_rejected",401);return result({error:"Unauthorized"},401);}
   if(Number(request.headers.get("content-length")||0)>640000)return result({error:"Request too large"},413);
   let body;
   try{const raw=await request.text();if(Buffer.byteLength(raw,"utf8")>640000)return result({error:"Request too large"},413);body=JSON.parse(raw);}catch{return result({error:"Invalid JSON"},400);}
@@ -43,7 +45,7 @@ export default { async fetch(request) {
   const profile=body.profile===undefined?"default":body.profile;
   if(!["default","fast","smart"].includes(profile))return result({error:"Invalid model profile"},400);
   const route=providerConfig(profile);
-  if(!route)return result({error:"Requested model profile not configured"},503);
+  if(!route){diagnostic("profile_not_configured",503);return result({error:"Requested model profile not configured"},503);}
   const {model,key}=route;
   let context=body.context===undefined?[]:body.context;
   if(!Array.isArray(context)||context.length>6||context.some(x=>!x||!["user","assistant"].includes(x.role)||typeof x.text!=="string"||x.text.length>1000||!safeText(x.text)||Object.keys(x).some(k=>!["role","text"].includes(k))))return result({error:"Invalid AI context"},400);
@@ -65,7 +67,7 @@ export default { async fetch(request) {
       method:"POST",headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json"},
       redirect:"error",body:JSON.stringify(payload),signal:AbortSignal.timeout(28000)
     });
-    if(!upstream.ok)return result({error:"AI upstream unavailable"},502);
+    if(!upstream.ok){diagnostic("upstream_http_failure",upstream.status);return result({error:"AI upstream unavailable"},502);}
     const data=await upstream.json();let answer=outputText(data);
     if(answer&&sensitive.test(answer))answer="Credential-like content was withheld.";
     const calls=(data.output||[]).filter(x=>x.type==="function_call");
@@ -74,7 +76,7 @@ export default { async fetch(request) {
       try{proposal=validateProposal(JSON.parse(calls[0].arguments));}catch{}
     }
     if(calls.length&&!proposal&&!answer)answer="No safe phone action could be proposed.";
-    if(!answer&&!proposal)return result({error:"No answer produced"},502);
+    if(!answer&&!proposal){diagnostic("upstream_empty_output",502);return result({error:"No answer produced"},502);}
     return result({answer:answer.slice(0,6000),...(proposal?{proposal}:{})},200);
-  }catch{return result({error:"AI request unsuccessful"},502);}
+  }catch(e){diagnostic(e?.name==="TimeoutError"||e?.name==="AbortError"?"upstream_timeout":"upstream_transport_or_decode_failure",502);return result({error:"AI request unsuccessful"},502);}
 }};
