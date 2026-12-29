@@ -27,3 +27,25 @@ test("OpenRouter profile uses fixed provider endpoint with privacy preferences",
   assert.equal((await handler.fetch(req({question:"Explain trees",profile:"smart"}))).status,200);
 });
 test("Upstream failure sanitized",async()=>{globalThis.fetch=async()=>new Response("private detail",{status:429});const r=await handler.fetch(req({question:"Explain a graph"}));assert.equal(r.status,502);assert.deepEqual(await r.json(),{error:"AI upstream unavailable"});});
+
+test("Diagnostic logs contain only fixed labels and status; no credentials or question or upstream text",async()=>{
+  const logs=[]; const warn=console.warn; console.warn=(...args)=>logs.push(args);
+  try {
+    const privateQuestion="A private diagnostic sentence about geography";
+    const r1=await handler.fetch(req({question:privateQuestion},"wrong-sensitive-auth"));
+    assert.equal(r1.status,401); assert.deepEqual(await r1.json(),{error:"Unauthorized"});
+    for(const status of [400,401,402,403,404,429,500,503]) {
+      globalThis.fetch=async()=>new Response("upstream private body",{status});
+      const r=await handler.fetch(req({question:privateQuestion}));
+      assert.equal(r.status,502);assert.deepEqual(await r.json(),{error:"AI upstream unavailable"});
+    }
+    globalThis.fetch=async()=>new Response(JSON.stringify({output:[]}),{status:200});
+    const empty=await handler.fetch(req({question:privateQuestion}));
+    assert.deepEqual(await empty.json(),{error:"No answer produced"});
+    globalThis.fetch=async()=>{const e=new Error("private transport detail");e.name="TimeoutError";throw e;};
+    assert.deepEqual(await (await handler.fetch(req({question:privateQuestion}))).json(),{error:"AI request unsuccessful"});
+    globalThis.fetch=async()=>new Response("private malformed payload",{status:200});
+    assert.deepEqual(await (await handler.fetch(req({question:privateQuestion}))).json(),{error:"AI request unsuccessful"});
+    assert.deepEqual(logs,[["[jarvis-ai]","auth_rejected",401],...[400,401,402,403,404,429,500,503].map(status=>["[jarvis-ai]","upstream_http_failure",status]),["[jarvis-ai]","upstream_empty_output",502],["[jarvis-ai]","upstream_timeout",502],["[jarvis-ai]","upstream_transport_or_decode_failure",502]]);
+  }finally{console.warn=warn;}
+});
