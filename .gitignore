@@ -1,0 +1,16 @@
+toolchain/
+build-local/
+test-build/
+.gradle/
+app/build/
+*.jks
+*.keystore
+local.properties
+
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.apk
+.vercel/

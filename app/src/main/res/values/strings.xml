@@ -1,0 +1,3 @@
+<resources>
+    <string name="safe_screen_description">Optional local-only screen assistant. No background event capture. Read, tap or scroll only after you tap a visible bubble control, only in supported non-sensitive apps. Never reads passwords, authentication, payments or notifications. Turn off anytime in Settings.</string>
+</resources>

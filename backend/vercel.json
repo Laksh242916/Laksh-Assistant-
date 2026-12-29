@@ -1,0 +1,7 @@
+{
+  "framework": null,
+  "functions": {
+    "api/ask.js": {"maxDuration": 40},
+    "api/health.js": {"maxDuration": 5}
+  }
+}
